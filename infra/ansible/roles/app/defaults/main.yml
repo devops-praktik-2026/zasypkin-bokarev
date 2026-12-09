@@ -1,0 +1,13 @@
+---
+# Значения по умолчанию; версию и параметры релиза задают при запуске:
+#     ansible-playbook -i inventory.ini site.yml \
+#         -e version=v0.1.0 \
+#         -e release_repository=owner/repo \
+#         -e release_checksum=sha256:<сумма из SHA256SUMS релиза>
+
+app_root: /opt/orders
+package_version: "{{ version | regex_replace('^v', '') }}"
+wheel_name: "orders-{{ package_version }}-py3-none-any.whl"
+accounts_url: http://127.0.0.1:8001
+accounts_timeout_seconds: 2
+partner_public_keys: []
