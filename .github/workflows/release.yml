@@ -1,0 +1,60 @@
+# Сборка релиза по метке. Порядок версии такой:
+#
+#     git tag v0.1.0 && git push origin v0.1.0
+#
+# Метка должна указывать на коммит, где уже есть этот файл: GitHub Actions
+# выполняет сценарий того коммита, на который указывает метка.
+#
+# Сценарий отклоняет метку, номер которой не совпадает с полем version
+# в pyproject.toml, — так нельзя собрать релиз «не того» кода.
+
+name: Релиз
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Сборка релиза
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Проверить номер версии
+        run: |
+          python - <<'PY'
+          import os, tomllib
+          from pathlib import Path
+
+          config = Path("services/orders/pyproject.toml")
+          version = tomllib.loads(config.read_text())["project"]["version"]
+          assert os.environ["GITHUB_REF_NAME"] == f"v{version}", (
+              f"метка v{version} не совпадает с версией пакета {os.environ['GITHUB_REF_NAME']}"
+          )
+          PY
+
+      - name: Собрать пакет
+        run: |
+          python -m pip install build
+          python -m build --wheel --outdir dist services/orders
+
+      - name: Контрольные суммы
+        run: |
+          cd dist
+          sha256sum *.whl > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Опубликовать релиз
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.whl
+            dist/SHA256SUMS
