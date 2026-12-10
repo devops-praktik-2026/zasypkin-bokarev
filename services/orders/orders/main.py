@@ -15,7 +15,7 @@ from orders.db import Base, engine
 
 app = FastAPI(
     title="Сервис заказов",
-    description="Принимает заказы и хранит их историю покупок.",
+    description="Принимает заказы и хранит их историю.",
     version=package_version("orders"),
 )
 
