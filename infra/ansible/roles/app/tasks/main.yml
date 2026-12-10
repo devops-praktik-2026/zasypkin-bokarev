@@ -1,45 +1,79 @@
 ---
-- name: Copy the locally built wheel to the server
-  ansible.builtin.copy:
-    src: "{{ wheel_src }}"
+# Установка выбранной версии приложения из GitHub Release.
+#
+# Структура на сервере:
+#   /opt/orders/releases/<версия>/venv   — отдельное окружение каждой версии
+#   /opt/orders/current                  — ссылка на выбранную версию
+#   /opt/orders/.env                     — настройки приложения
+#
+# Порядок: скачать и проверить пакет → установить в окружение версии →
+# выполнить миграции из нового окружения → переключить current →
+# перезапустить → проверить работающую версию через /health.
+
+- name: Проверить параметры установки
+  ansible.builtin.assert:
+    that:
+      - version is match('^v[0-9]+\.[0-9]+\.[0-9]+$')
+      - release_repository is match('^[^/]+/[^/]+$')
+      - release_checksum is match('^sha256:[0-9a-f]{64}$')
+    fail_msg: "Задайте -e version=v0.1.0 -e release_repository=owner/repo -e release_checksum=sha256:..."
+
+- name: Каталог окружения версии
+  ansible.builtin.file:
+    path: "{{ app_root }}/releases/{{ package_version }}"
+    state: directory
+    owner: deploy
+    group: deploy
+    mode: "0755"
+
+- name: Каталог для пакетов
+  ansible.builtin.file:
+    path: "{{ app_root }}/packages"
+    state: directory
+    owner: deploy
+    group: deploy
+    mode: "0755"
+
+- name: Скачать wheel релиза и проверить контрольную сумму
+  ansible.builtin.get_url:
+    url: "https://github.com/{{ release_repository }}/releases/download/{{ version }}/{{ wheel_name }}"
     dest: "{{ app_root }}/packages/{{ wheel_name }}"
+    checksum: "{{ release_checksum }}"
     owner: deploy
     group: deploy
     mode: "0644"
+    timeout: 60
 
-- name: Read the installed package version if the virtual environment exists
-  ansible.builtin.command:
-    argv:
-      - "{{ app_root }}/venv/bin/python"
-      - -c
-      - "from importlib.metadata import version; print(version('orders'))"
-  register: installed_orders
-  changed_when: false
-  failed_when: false
-
-- name: Install the exact local artifact into an isolated environment
+- name: Установить пакет в окружение версии
   ansible.builtin.pip:
     name: "{{ app_root }}/packages/{{ wheel_name }}"
-    virtualenv: "{{ app_root }}/venv"
+    virtualenv: "{{ app_root }}/releases/{{ package_version }}/venv"
     virtualenv_command: /usr/bin/python3 -m venv
     state: present
   become_user: deploy
   environment:
     PIP_DEFAULT_TIMEOUT: '60'
     PIP_RETRIES: '5'
-  when: installed_orders.rc != 0 or installed_orders.stdout != app_version
-  notify: Restart orders
 
-- name: Render the application settings
+- name: Настроить .env приложения
   ansible.builtin.template:
     src: orders.env.j2
     dest: "{{ app_root }}/.env"
     owner: deploy
     group: deploy
     mode: "0600"
+
+- name: Переключить текущую версию
+  ansible.builtin.file:
+    src: "{{ app_root }}/releases/{{ package_version }}/venv"
+    dest: "{{ app_root }}/current"
+    state: link
+    owner: deploy
+    group: deploy
+    force: true
   notify: Restart orders
 
-- name: Render the Supervisor program
+- name: Описать службу для надзирателя
   ansible.builtin.template:
     src: orders.conf.j2
     dest: /etc/supervisor/conf.d/orders.conf
@@ -48,32 +82,25 @@
     mode: "0644"
   notify: Restart orders
 
-- name: Apply configuration and restarts before checking health
+- name: Применить обработчики сейчас
   ansible.builtin.meta: flush_handlers
 
-- name: Keep the configured program running
+- name: Служба запущена
   community.general.supervisorctl:
     name: orders
     state: started
 
-- name: Wait for the local service health endpoint
+- name: Дождаться работающей версии
   ansible.builtin.uri:
     url: http://127.0.0.1:8000/health
-    status_code: 200
     return_content: true
+    status_code: 200
     timeout: 3
-  register: orders_health
-  until: orders_health.status == 200 and (orders_health.json.status | default('')) == 'ok'
+  register: health
+  until: >-
+    health.status == 200 and
+    (health.json.status | default('')) == 'ok' and
+    (health.json.version | default('')) == package_version
   retries: 10
   delay: 2
   changed_when: false
-
-- name: Check the installed distribution version
-  ansible.builtin.command:
-    argv:
-      - "{{ app_root }}/venv/bin/python"
-      - -c
-      - "from importlib.metadata import version; print(version('orders'))"
-  register: verified_orders
-  changed_when: false
-  failed_when: verified_orders.stdout != app_version
