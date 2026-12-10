@@ -1,0 +1,5 @@
+# Миграции исключены из подсчёта: alembic исполняет их файлы через exec,
+# и coverage их не регистрирует; они тестируются функционально в test_migrations.py
+[run]
+omit =
+    services/orders/orders/migrations/*
