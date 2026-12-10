@@ -31,12 +31,15 @@ if ($Password.Length -lt 8) { throw 'Пароль MinIO должен быть н
 
 $existing = docker ps -a --filter name=^praktikum-state$ --format '{{.Status}}'
 if (-not $existing) {
+    # Входная точка задаётся напрямую: стандартный запуск Bitnami поднимает
+    # консоль только на loopback внутри контейнера, снаружи она недоступна.
     docker run -d --name praktikum-state `
         -p 9000:9000 -p 9001:9001 `
-        -v praktikum-state-data:/bitnami/minio/data `
+        -v praktikum-state-data:/data `
         -e MINIO_ROOT_USER=praktikum `
         -e "MINIO_ROOT_PASSWORD=$Password" `
-        bitnamilegacy/minio:latest | Out-Null
+        --entrypoint /opt/bitnami/minio/bin/minio `
+        bitnamilegacy/minio:latest server /data --console-address ":9001" --address ":9000" | Out-Null
     Write-Host 'Контейнер praktikum-state создан.'
 } else {
     Write-Host "Контейнер praktikum-state уже есть ($existing). Запускаю."
