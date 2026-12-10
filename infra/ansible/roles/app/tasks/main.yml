@@ -82,6 +82,17 @@
     mode: "0644"
   notify: Restart orders
 
+- name: Перечитать конфигурацию надзирателя
+  ansible.builtin.command:
+    cmd: supervisorctl reread
+  register: reread_out
+  changed_when: "'updated' in reread_out.stdout"
+
+- name: Применить обновлённые описания служб
+  ansible.builtin.command:
+    cmd: supervisorctl update
+  changed_when: true
+
 - name: Применить обработчики сейчас
   ansible.builtin.meta: flush_handlers
 
