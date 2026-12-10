@@ -11,8 +11,14 @@ from orders.main import app
 client = TestClient(app)
 
 
-def test_health_returns_ok():
+def test_health_returns_ok_with_version(client):
     response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "orders"}
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["service"] == "orders"
+    # версия из установленного пакета, а не из кода
+    import importlib.metadata
+
+    assert body["version"] == importlib.metadata.version("orders")
