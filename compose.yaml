@@ -38,9 +38,16 @@ services:
     build: ./services/orders
     environment:
       ACCOUNTS_URL: http://accounts:8000
+      DATABASE_URL: postgresql+psycopg://praktikum:praktikum@db:5432/accounts
     depends_on:
+      db:
+        condition: service_healthy
       accounts:
         condition: service_healthy
+    # Структура базы поднимается миграциями пакета, затем запускается сервис.
+    command: >
+      sh -c "orders-migrate &&
+             uvicorn orders.main:app --host 0.0.0.0 --port 8000"
     ports:
       - "8002:8000"
 
