@@ -11,18 +11,14 @@ from pydantic import BaseModel
 
 from orders.api import router
 from orders.config import settings
-from orders.db import Base, engine
 
 app = FastAPI(
     title="Сервис заказов",
-    description="Принимает заказы и хранит их историю.",
+    description="Принимает заказы и хранит их историю покупок.",
     version=package_version("orders"),
 )
 
 app.include_router(router)
-
-# Структура базы создаётся при старте до карточки 4.4; миграции заменят это.
-Base.metadata.create_all(bind=engine)
 
 
 class HealthRead(BaseModel):
